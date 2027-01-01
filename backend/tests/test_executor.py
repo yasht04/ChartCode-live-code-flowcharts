@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from executor import trace_python_code
@@ -89,3 +90,41 @@ def test_trace_endpoint_returns_200_and_enforces_size_limit():
     huge = "x = 1\n" * 12000
     resp_big = client.post("/api/trace", json={"code": huge, "language": "python"})
     assert resp_big.status_code == 413
+
+
+@pytest.mark.parametrize("code", [
+    "import collections\nx = collections._sys",
+    "from collections import _sys as s",
+    "import dataclasses\nx = dataclasses.sys",
+    "import enum\nx = enum.bltns",
+    "g = (i for i in [1])\nx = g.gi_frame",
+    "import string\nx = string.Formatter",
+    "x = __builtins__",
+    "match 1:\n    case object(__class__=c):\n        pass",
+])
+def test_rejects_escape_routes(code):
+    assert trace_python_code(code).error is not None
+
+
+@pytest.mark.parametrize("code, expected", [
+    ("class Node:\n    def __init__(self, v):\n        self._v = v\n    def get(self):\n        return self._v\nprint(Node(1).get())", "1"),
+    ("class A:\n    def __init__(self):\n        self.x = 2\nclass B(A):\n    def __init__(self):\n        super().__init__()\nprint(B().x)", "2"),
+    ("from dataclasses import dataclass\n@dataclass\nclass P:\n    x: int\nprint(P(3).x)", "3"),
+    ("from enum import Enum\nclass C(Enum):\n    R = 1\nprint(C.R.value)", "1"),
+    ("from collections import deque\nprint(deque([4]).popleft())", "4"),
+    ("import collections.abc\nimport math\nprint(math.isqrt(25))", "5"),
+    ("from typing import List\nimport heapq\nh: List[int] = []\nheapq.heappush(h, 6)\nprint(h[0])", "6"),
+    ("print(bin(5), end=None)", "0b101"),
+])
+def test_normal_code_still_runs(code, expected):
+    result = trace_python_code(code)
+    assert result.error is None
+    assert result.stdout.strip() == expected
+
+
+def test_step_limit_cannot_be_swallowed():
+    code = "i = 0\ntry:\n    while True:\n        i += 1\nexcept:\n    pass\nprint('after')"
+    result = trace_python_code(code)
+    assert result.truncated
+    assert "trace limit" in result.error
+    assert "after" not in result.stdout

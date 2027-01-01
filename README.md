@@ -1,6 +1,6 @@
 # ChartCode
 
-**ChartCode** is an interactive **Code Intelligence, Live Execution Tracer & Static Analysis Studio**. Write code in Python, JavaScript, Java, or C++ and watch it transform live into an auto-laid-out Control-Flow Graph (CFG) or File Call Graph, complete with sandboxed Python step-by-step playback, execution heatmaps, compiler-level static analysis, visual snapshot diffs, shareable permalinks, GitHub import, and an Apple-inspired Dark & Light Mode IDE interface.
+**ChartCode** is an interactive **Code Intelligence, Live Execution Tracer & Static Analysis Studio**. Write code in Python, JavaScript, Java, or C++ and watch it transform live into an auto-laid-out Control-Flow Graph (CFG) or File Call Graph, complete with restricted Python step-by-step playback, execution heatmaps, compiler-level static analysis, visual snapshot diffs, shareable permalinks, GitHub import, and an Apple-inspired Dark & Light Mode IDE interface.
 
 ---
 
@@ -21,7 +21,7 @@ flowchart LR
         Trace["POST /api/trace\n(max 50KB)"]
         TS["Tree-sitter AST\nPy · JS · Java · C++"]
         CFG["CFG Builder & Call Graph\n+ Static Analyzer (A-F)"]
-        Sandbox["Isolated Subprocess Tracer\npython -I · sys.settrace\n2s timeout · 500 steps"]
+        Sandbox["Restricted Subprocess Tracer\npython -I -S · sys.settrace\n2s timeout · 500 steps · RLIMIT (POSIX)"]
     end
 
     Monaco -- "250ms debounce + AbortController" --> Parse
@@ -47,7 +47,7 @@ ChartCode/
 │   ├── Dockerfile                  # Python 3.12-slim FastAPI image
 │   ├── main.py                     # FastAPI app, CORS (ALLOWED_ORIGINS), 50KB limit, APIs
 │   ├── schemas.py                  # Pydantic schemas for Parse & Trace APIs
-│   ├── executor.py                 # Sandboxed subprocess Python tracer (sys.settrace)
+│   ├── executor.py                 # Restricted subprocess Python tracer (sys.settrace)
 │   ├── requirements.txt
 │   ├── parsers/
 │   │   ├── __init__.py             # Unified CFG / Call Graph dispatcher
@@ -60,7 +60,7 @@ ChartCode/
 │   │   └── cpp_parser.py
 │   └── tests/
 │       ├── test_parsers.py         # CFG, static analysis, call graphs (all 4 languages)
-│       └── test_executor.py        # Tracer, security sandbox, timeouts & 413 limits
+│       └── test_executor.py        # Tracer, AST filter bypasses, classes, step limits & 413 limits
 └── frontend/
     ├── Dockerfile                  # Multi-stage Node 22 + Nginx reverse proxy
     ├── nginx.conf                  # Serves SPA & proxies /api to backend:8000
@@ -97,8 +97,9 @@ ChartCode/
 
 ## Features & Updates
 
-### Phase 1: Sandboxed Live Execution Tracer & Heatmap
-- **Isolated Python Tracer (`POST /api/trace`):** Runs in a `python -I` subprocess with a **2.0s hard timeout**, **500-step limit**, AST security checks blocking dangerous imports/builtins/dunders (`os`, `sys`, `subprocess`, `open`, `exec`, `eval`, etc.), and an allowlist for safe modules (`math`, `collections`, `itertools`, etc.).
+### Phase 1: Restricted Live Execution Tracer & Heatmap
+- **Restricted Python Tracer (`POST /api/trace`):** Runs in a `python -I -S` subprocess with a stripped environment (`SYSTEMROOT` only on Windows), temp working directory, **2.0s hard timeout**, **500-step limit** (terminating via `os._exit(0)` so `except:` cannot swallow it), POSIX resource limits (`256 MB` memory, `3s` CPU, `0` file size; Linux/macOS only), public-only module namespace views, and AST checks blocking unsafe imports, private/frame attributes, `ast.MatchClass` reads, and dangerous builtins while supporting `class` definitions, `super`, `bin`, `dataclasses`, and `enum`.
+- **Security Note:** The AST filter is **defense in depth, not a hardened security boundary** (for example, string format expressions like `"{0.__class__}".format(1)` are not visible to the AST filter). Do **not** expose `POST /api/trace` to untrusted public traffic without OS-level container isolation (no network, read-only rootfs, non-root, memory/PID limits) or moving execution client-side with Pyodide.
 - **Animated Playback:** `Play`, `Pause`, `Step Back`, `Step Forward`, `Reset`, speed selector (`0.5x`, `1x`, `2x`), timeline scrubber, and optional entry-call input (e.g., `binary_search([1, 3, 5, 7, 9], 7)`).
 - **Execution Heatmap:** Color-codes nodes by hit frequency (info blue -> warning amber -> error red) with `xN` execution count badges.
 - **Console & Locals Drawer:** Displays local variables at the current step (highlighting changed values since the previous step), return value, captured `stdout`, and runtime/timeout errors.
@@ -194,7 +195,7 @@ npm run build
 
 ## Verification Summary
 
-- **Backend `pytest -v`:** 27/27 passed (`5.01s`), covering CFG parsing across Python, JavaScript, Java, and C++, graceful syntax errors, unreachable code, infinite loop detection, cognitive complexity, maintainability grades, multi-function selection (including stale function fallback), call graphs, sandboxed execution tracing, blocked unsafe imports/builtins, step-limit protection, and 50 KB payload limits (`HTTP 413`).
+- **Backend `pytest -v`:** 44/44 passed, covering CFG parsing across Python, JavaScript, Java, and C++, graceful syntax errors, unreachable code, infinite loop detection, cognitive complexity, maintainability grades, multi-function selection (including stale function fallback), call graphs, Python execution tracing, `class`/`super`/`dataclass`/`enum`/`bin` support, AST filter bypass rejections, bare-`except:` step-limit enforcement, and 50 KB payload limits (`HTTP 413`).
 - **Frontend `npm test` (Vitest):** 7/7 passed (`33ms`), covering Dagre `TB`/`LR` layouts, heatmap ratios, snapshot diff engine, `lz-string` permalink encode/decode, and GitHub URL conversion/language detection.
 - **Frontend `npm run build`:** Passed (`tsc -b && vite build`, `3.92s`, zero TypeScript or CSS errors).
 - **Live Browser QA (`http://127.0.0.1:5173`, `1440x900`):** Verified both **Dark Mode** and **Light Mode** persistence across reload, `42px` top bar, `26px` status bar, `Cascadia Code` ligatures & `Cascadia Mono` alignment, Trace playback + Heatmap + Console/Locals drawer, Diagnostics squiggles & `DEAD` node, Call Graph with `REC` self-loop, Snapshot Diff delta banner, Command Palette (`Ctrl+K`), `#share=` permalink, PNG exports in both themes (`chartcode-python-dark.png`, `chartcode-python-light.png`), zero rendered em-dashes, **0 console errors**, and **0 failed HTTP requests**.
