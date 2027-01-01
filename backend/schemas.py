@@ -76,35 +76,3 @@ class ParseResponse(BaseModel):
     functions: list[str] = Field(default_factory=list)
     selectedFunction: Optional[str] = None
     viewMode: ViewMode = "cfg"
-
-
-# --- Phase 1: Execution Tracer schemas ---
-
-class TraceRequest(BaseModel):
-    code: str = Field(..., description="Source code to trace.")
-    language: Literal["python"] = Field(
-        default="python",
-        description="Execution language (currently Python sandbox).",
-    )
-    entryCall: Optional[str] = Field(
-        default=None,
-        description="Optional entry call expression, e.g. binary_search([1,3,5,7,9], 7).",
-    )
-
-
-class TraceStep(BaseModel):
-    stepIndex: int
-    line: int
-    event: Literal["line", "call", "return"]
-    locals: dict[str, str] = Field(default_factory=dict)
-    stdoutDelta: Optional[str] = None
-
-
-class TraceResponse(BaseModel):
-    steps: list[TraceStep] = Field(default_factory=list)
-    hitCounts: dict[int, int] = Field(default_factory=dict)
-    stdout: str = ""
-    returnValue: Optional[str] = None
-    error: Optional[str] = None
-    executionTimeMs: float = 0.0
-    truncated: bool = False

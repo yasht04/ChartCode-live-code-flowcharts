@@ -1,5 +1,6 @@
-import { CheckCircle2, AlertTriangle, WifiOff } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, WifiOff } from 'lucide-react';
 import { LANGUAGE_META } from '../data/examples';
+import type { PyodideStatus } from '../services/pyodideTracer';
 import type { ParseMetrics, SupportedLanguage } from '../types/chart';
 
 export type ThemeMode = 'dark' | 'light';
@@ -12,6 +13,8 @@ interface StatusBarProps {
   isOffline: boolean;
   isParsing: boolean;
   viewMode: 'cfg' | 'callgraph';
+  pyodideStatus: PyodideStatus;
+  pyodideMessage?: string;
 }
 
 export function StatusBar({
@@ -22,6 +25,8 @@ export function StatusBar({
   isOffline,
   isParsing,
   viewMode,
+  pyodideStatus,
+  pyodideMessage,
 }: StatusBarProps) {
   return (
     <footer
@@ -32,7 +37,7 @@ export function StatusBar({
         color: 'var(--text-secondary)',
       }}
     >
-      {/* Left: Connection / Sync status */}
+      {/* Left: Connection / Sync status + Pyodide runtime indicator */}
       <div className="flex items-center gap-3 min-w-0">
         {isOffline ? (
           <span className="inline-flex items-center gap-1" style={{ color: 'var(--sem-error)' }}>
@@ -54,8 +59,50 @@ export function StatusBar({
           |
         </span>
         <span className="hidden sm:inline truncate">
-          View: <strong style={{ color: 'var(--text-primary)' }}>{viewMode === 'callgraph' ? 'Call Graph' : 'CFG'}</strong>
+          View:{' '}
+          <strong style={{ color: 'var(--text-primary)' }}>
+            {viewMode === 'callgraph' ? 'Call Graph' : 'CFG'}
+          </strong>
         </span>
+
+        {pyodideStatus !== 'idle' && (
+          <>
+            <span className="hidden md:inline" style={{ color: 'var(--text-muted)' }}>
+              |
+            </span>
+            {pyodideStatus === 'loading' ? (
+              <span
+                className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                style={{ color: 'var(--sem-info)' }}
+                title="Downloading and initializing Pyodide WebAssembly Python runtime"
+              >
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Loading Python runtime...
+              </span>
+            ) : pyodideStatus === 'ready' ? (
+              <span
+                className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                style={{ color: 'var(--sem-success)' }}
+                title="Pyodide client-side Python runtime is loaded and ready"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ background: 'var(--sem-success)' }}
+                />
+                Pyodide ready
+              </span>
+            ) : (
+              <span
+                className="inline-flex items-center gap-1 whitespace-nowrap"
+                style={{ color: 'var(--sem-error)' }}
+                title={pyodideMessage ?? 'Pyodide failed to initialize'}
+              >
+                <AlertCircle className="w-3 h-3" />
+                Pyodide error
+              </span>
+            )}
+          </>
+        )}
       </div>
 
       {/* Right: Cursor, Language, Parse time, Complexity */}

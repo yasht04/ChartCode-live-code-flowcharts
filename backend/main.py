@@ -2,9 +2,8 @@ import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from executor import trace_python_code
 from parsers import parse_code_to_cfg
-from schemas import ParseRequest, ParseResponse, TraceRequest, TraceResponse
+from schemas import ParseRequest, ParseResponse
 
 MAX_CODE_BYTES = 50 * 1024  # 50 KB
 
@@ -24,8 +23,8 @@ allowed_origins = (
 
 app = FastAPI(
     title="ChartCode API",
-    description="Live AST-to-CFG, static analysis, call graph, and sandboxed execution tracing API.",
-    version="2.0.0",
+    description="Read-only AST-to-CFG, static analysis, and call graph API powered by Tree-sitter.",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -47,7 +46,7 @@ def _enforce_size_limit(code: str) -> None:
 
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "chartcode-backend", "version": "2.0.0"}
+    return {"status": "ok", "service": "chartcode-backend", "version": "3.0.0"}
 
 
 @app.post("/api/parse", response_model=ParseResponse)
@@ -59,9 +58,3 @@ def parse_code(request: ParseRequest) -> ParseResponse:
         function_name=request.functionName,
         view_mode=request.viewMode,
     )
-
-
-@app.post("/api/trace", response_model=TraceResponse)
-def trace_code(request: TraceRequest) -> TraceResponse:
-    _enforce_size_limit(request.code)
-    return trace_python_code(request.code, entry_call=request.entryCall)

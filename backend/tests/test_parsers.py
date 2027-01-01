@@ -350,3 +350,15 @@ def main():
     assert unreachable[0].startLine == 4
 
 
+def test_server_side_trace_endpoint_removed():
+    resp = client.post("/api/trace", json={"code": "print(1)", "language": "python"})
+    assert resp.status_code == 404
+
+
+def test_parse_endpoint_enforces_size_limit():
+    huge = "x = 1\n" * 12000
+    resp = client.post("/api/parse", json={"code": huge, "language": "python"})
+    assert resp.status_code == 413
+
+
+
