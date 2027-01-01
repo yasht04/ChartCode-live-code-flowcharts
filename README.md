@@ -189,7 +189,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: yasht04/ChartCode@main
+      - uses: yasht04/ChartCode-live-code-flowcharts@main
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
@@ -216,3 +216,7 @@ Output from `backend\.venv\Scripts\python.exe scripts/benchmark_coverage.py`:
 - **Frontend `npm test` (Vitest):** 13 passed across 3 test files (`702ms`), covering Dagre `TB`/`LR` layout, snapshot diff engine, permalinks, GitHub URL conversion, Pyodide post-ready `2500ms` timeout + worker terminate/preload, `limit_hit` flag (no `os._exit`), and branch coverage (`if` without `else`, loops, one-line conditionals).
 - **Frontend `npm run build`:** Passed (`tsc -b && vite build`, `4.34s`), emitting standalone worker bundle `dist/assets/pyodideTracer.worker-BcTIbhpM.js` (`27.35 kB`).
 - **Live Browser QA (`http://127.0.0.1:5173`, `1440x900`):** Verified lazy Pyodide loading (`Loading Python runtime...` -> `Pyodide ready`), `0` calls to `/api/trace`, `#share=` never auto-running, Heatmap `x1`/`x2` badges, Coverage panel (`67% (4/6)` -> `Auto-Cover Missed Branches` -> `100% (6/6)`), Dark/Light Mode edge contrast, `0` rendered em-dashes, `0` console errors, and `0` failed HTTP requests.
+- **Live PR Bot Smoke Test (PR #1):** Verified end-to-end on GitHub Actions using a throwaway branch (`test/pr-bot-smoke-check`, closed without merging and deleted).
+  - Run 1 (`b0403fd`): `3/3` checks green (`ChartCode CI` + `ChartCode PR Bot`); posted comment `8286164047` with `Complexity: - -> 4`, `Grade: - -> A`, `UNREACHABLE_CODE` warning on line `11`, and Mermaid flowchart.
+  - Run 2 (`8adbd57`): `3/3` checks green; updated comment `8286164047` in place (still `1` comment total) with `Complexity: - -> 5`, `Grade: - -> B`, and warning shifted to line `13`.
+- **Security Audit:** Verified `0` personal API keys, tokens, private keys, or `.env` files committed in the repository. External browser requests are limited to public unauthenticated assets (Google Fonts, Monaco CDN, Pyodide CDN on trace/coverage run, and user-triggered public `raw.githubusercontent.com` imports).
