@@ -1,0 +1,46 @@
+name: "ChartCode PR Bot"
+description: "Analyze changed functions between git refs and output a ChartCode Markdown report with complexity deltas, diagnostics, and Mermaid flowcharts."
+
+inputs:
+  base:
+    description: "Base git ref (SHA or branch)."
+    required: true
+  head:
+    description: "Head git ref (SHA or branch)."
+    required: false
+    default: "HEAD"
+  output:
+    description: "Path for the generated Markdown report."
+    required: false
+    default: "chartcode-report.md"
+  fail-on-unreachable:
+    description: "Exit with code 1 if new unreachable code is introduced."
+    required: false
+    default: "false"
+  python-version:
+    description: "Python version to install."
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install ChartCode analyzer dependencies
+      shell: bash
+      run: pip install -r "${{ github.action_path }}/backend/requirements.txt"
+
+    - name: Run ChartCode PR diff analyzer
+      shell: bash
+      env:
+        PYTHONPATH: "${{ github.action_path }}/backend"
+      run: |
+        ARGS=(--base "${{ inputs.base }}" --head "${{ inputs.head }}" --output "${{ inputs.output }}")
+        if [ "${{ inputs.fail-on-unreachable }}" = "true" ]; then
+          ARGS+=(--fail-on-unreachable)
+        fi
+        python -m cli pr-diff "${ARGS[@]}"
