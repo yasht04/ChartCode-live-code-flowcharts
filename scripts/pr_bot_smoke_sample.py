@@ -5,6 +5,8 @@ def score_items(items):
             total += 2
         elif item > 0:
             total += 1
+        elif item == 0:
+            total += 0
         else:
             total -= 1
     return total
