@@ -18,6 +18,9 @@ export interface LayoutOptions {
   hitCounts?: Record<number, number>;
   heatmapEnabled?: boolean;
   diffStatuses?: Record<string, DiffStatus> | null;
+  coverageEnabled?: boolean;
+  coveredEdgeIds?: ReadonlySet<string> | null;
+  uncoveredBranchEdgeIds?: ReadonlySet<string> | null;
 }
 
 export function getNodeDimensions(
@@ -254,7 +257,32 @@ export function layoutFlowchart(
         e.target === opts.activeTraceNodeId
     );
 
-    const styleCfg = getEdgeStyle(theme, e.label, isBackEdge, isActiveTraceEdge);
+    let styleCfg = getEdgeStyle(theme, e.label, isBackEdge, isActiveTraceEdge);
+    if (opts.coverageEnabled) {
+      const isLight = theme === 'light';
+      const labelBg = isLight ? '#ffffff' : '#1d1d1f';
+      if (opts.coveredEdgeIds?.has(e.id)) {
+        const green = isLight ? '#008009' : '#00d959';
+        styleCfg = {
+          stroke: green,
+          strokeWidth: 2.2,
+          strokeDasharray: undefined,
+          labelColor: green,
+          labelBg,
+          borderColor: green,
+        };
+      } else if (opts.uncoveredBranchEdgeIds?.has(e.id)) {
+        const red = isLight ? '#e30000' : '#ff3333';
+        styleCfg = {
+          stroke: red,
+          strokeWidth: 2,
+          strokeDasharray: '6 4',
+          labelColor: red,
+          labelBg,
+          borderColor: red,
+        };
+      }
+    }
 
     return {
       id: e.id,

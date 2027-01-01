@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider, type Node } from '@xyflow/react';
 import { CodeEditor, type HighlightRange } from './components/CodeEditor';
 import { CommandPalette } from './components/CommandPalette';
+import { CoveragePanel } from './components/CoveragePanel';
 import { FlowchartCanvas } from './components/FlowchartCanvas';
 import { GitHubImportModal } from './components/GitHubImportModal';
 import { StatusBar, type ThemeMode } from './components/StatusBar';
@@ -9,8 +10,14 @@ import { Toast, type ToastState } from './components/Toast';
 import { TopBar, type ActionFeedback } from './components/TopBar';
 import { TraceControls } from './components/TraceControls';
 import { VariableInspector, type DrawerTab } from './components/VariableInspector';
-import { EXAMPLES, type ExampleKey } from './data/examples';
-import { parseCode, traceCode } from './services/api';
+import { EXAMPLES, STARTER_COVERAGE_CALLS, type ExampleKey } from './data/examples';
+import { parseCode } from './services/api';
+import { pyodideTracer, type PyodideStatus } from './services/pyodideTracer';
+import {
+  computeBranchCoverage,
+  type CoverageSummary,
+  type MissedBranch,
+} from './utils/coverage';
 import type {
   BackendFlowEdge,
   BackendFlowNode,
@@ -103,8 +110,19 @@ export function App() {
   const [mermaidState, setMermaidState] = useState<ActionFeedback>('idle');
   const [shareState, setShareState] = useState<ActionFeedback>('idle');
 
-  // Phase 1: Execution tracer
+  // Phase 1: Client-side Pyodide execution tracer
+  const [pyodideStatus, setPyodideStatus] = useState<PyodideStatus>('idle');
+  const [pyodideMessage, setPyodideMessage] = useState<string | undefined>(undefined);
   const [traceMode, setTraceMode] = useState<boolean>(false);
+  const [coverageMode, setCoverageMode] = useState<boolean>(false);
+  const [coverageCalls, setCoverageCalls] = useState<string[]>(
+    STARTER_COVERAGE_CALLS.binarySearch
+  );
+  const [coverageCallErrors, setCoverageCallErrors] = useState<Record<number, string>>({});
+  const [coverageSummary, setCoverageSummary] = useState<CoverageSummary | null>(null);
+  const [isRunningCoverage, setIsRunningCoverage] = useState<boolean>(false);
+  const [isAutoCovering, setIsAutoCovering] = useState<boolean>(false);
+  const [autoCoverSummary, setAutoCoverSummary] = useState<string | null>(null);
   const [entryCall, setEntryCall] = useState<string>('binary_search([1, 3, 5, 7, 9], 7)');
   const [isTracing, setIsTracing] = useState<boolean>(false);
   const [traceResult, setTraceResult] = useState<TraceResponse | null>(null);
@@ -155,6 +173,13 @@ export function App() {
   const flashDone = useCallback((setter: (s: ActionFeedback) => void) => {
     setter('done');
     window.setTimeout(() => setter('idle'), 1400);
+  }, []);
+
+  useEffect(() => {
+    return pyodideTracer.subscribeStatus((status, msg) => {
+      setPyodideStatus(status);
+      setPyodideMessage(msg);
+    });
   }, []);
 
   useEffect(() => {
@@ -314,6 +339,18 @@ export function App() {
   const effectiveRawNodes = diffResult ? diffResult.nodes : rawNodes;
   const effectiveRawEdges = diffResult ? diffResult.edges : rawEdges;
 
+  const coveredEdgeSet = useMemo(
+    () => (coverageMode && coverageSummary ? new Set(coverageSummary.coveredEdgeIds) : null),
+    [coverageMode, coverageSummary]
+  );
+  const uncoveredEdgeSet = useMemo(
+    () =>
+      coverageMode && coverageSummary
+        ? new Set(coverageSummary.uncoveredBranchEdgeIds)
+        : null,
+    [coverageMode, coverageSummary]
+  );
+
   const { nodes, edges } = useMemo(
     () =>
       layoutFlowchart(effectiveRawNodes, effectiveRawEdges, {
@@ -325,6 +362,9 @@ export function App() {
         hitCounts: traceResult?.hitCounts,
         heatmapEnabled: traceMode && heatmapEnabled,
         diffStatuses: diffResult?.nodeStatuses ?? null,
+        coverageEnabled: coverageMode && Boolean(coverageSummary),
+        coveredEdgeIds: coveredEdgeSet,
+        uncoveredBranchEdgeIds: uncoveredEdgeSet,
       }),
     [
       effectiveRawNodes,
@@ -338,6 +378,10 @@ export function App() {
       traceMode,
       heatmapEnabled,
       diffResult,
+      coverageMode,
+      coverageSummary,
+      coveredEdgeSet,
+      uncoveredEdgeSet,
     ]
   );
 
@@ -354,8 +398,16 @@ export function App() {
     setHighlightRange(null);
     setTraceResult(null);
     setIsPlaying(false);
-    if (nextLang !== 'python') setTraceMode(false);
-    else setEntryCall('binary_search([1, 3, 5, 7, 9], 7)');
+    if (nextLang !== 'python') {
+      setTraceMode(false);
+      setCoverageMode(false);
+    } else {
+      setEntryCall('binary_search([1, 3, 5, 7, 9], 7)');
+      setCoverageCalls(STARTER_COVERAGE_CALLS.binarySearch);
+      setCoverageSummary(null);
+      setCoverageCallErrors({});
+      setAutoCoverSummary(null);
+    }
     shouldFitNextRef.current = true;
   }, []);
 
@@ -371,6 +423,10 @@ export function App() {
         if (example === 'binarySearch') setEntryCall('binary_search([1, 3, 5, 7, 9], 7)');
         else if (example === 'fizzBuzz') setEntryCall('fizz_buzz(15)');
         else if (example === 'factorial') setEntryCall('factorial(6)');
+        setCoverageCalls(STARTER_COVERAGE_CALLS[example]);
+        setCoverageSummary(null);
+        setCoverageCallErrors({});
+        setAutoCoverSummary(null);
       }
       shouldFitNextRef.current = true;
     },
@@ -388,7 +444,7 @@ export function App() {
     setDrawerOpen(true);
     setDrawerTab('trace');
     try {
-      const res = await traceCode(code, entryCall);
+      const res = await pyodideTracer.runTrace(code, entryCall);
       setTraceResult(res);
       setCurrentStepIndex(0);
       if (res.error) {
@@ -405,6 +461,119 @@ export function App() {
       setIsTracing(false);
     }
   }, [code, entryCall, language, showToast]);
+
+  const executeCoverageCalls = useCallback(
+    async (callsToRun: string[]): Promise<CoverageSummary | null> => {
+      setIsRunningCoverage(true);
+      const traces: Array<typeof traceResult extends infer T ? (T extends { steps: infer S } ? S : never) : never> = [];
+      const errors: Record<number, string> = {};
+      try {
+        for (let i = 0; i < callsToRun.length; i++) {
+          const res = await pyodideTracer.runTrace(code, callsToRun[i]);
+          if (res.error) {
+            errors[i] = res.error;
+          } else {
+            traces.push(res.steps);
+          }
+        }
+        const summary = computeBranchCoverage({
+          nodes: rawNodes,
+          edges: rawEdges,
+          traces,
+        });
+        setCoverageCallErrors(errors);
+        setCoverageSummary(summary);
+        return summary;
+      } finally {
+        setIsRunningCoverage(false);
+      }
+    },
+    [code, rawNodes, rawEdges]
+  );
+
+  const handleRunCoverage = useCallback(async () => {
+    if (language !== 'python') {
+      showToast('Branch coverage requires Python', 'error');
+      return;
+    }
+    setAutoCoverSummary(null);
+    const summary = await executeCoverageCalls(coverageCalls);
+    if (summary) {
+      showToast(
+        `Coverage: ${summary.percentage}% (${summary.coveredBranches}/${summary.totalBranches} branches)`
+      );
+    }
+  }, [language, executeCoverageCalls, coverageCalls, showToast]);
+
+  const handleAutoCover = useCallback(async () => {
+    if (language !== 'python') return;
+    const fnName = selectedFunction || functions[0];
+    if (!fnName) {
+      showToast('Select a function to auto-cover', 'error');
+      return;
+    }
+    setIsAutoCovering(true);
+    setAutoCoverSummary(null);
+    try {
+      const beforeSummary =
+        coverageSummary ?? (await executeCoverageCalls(coverageCalls));
+      const beforePct = beforeSummary?.percentage ?? 0;
+
+      const res = await pyodideTracer.runAutoCover(
+        code,
+        fnName,
+        coverageCalls,
+        rawNodes,
+        rawEdges
+      );
+      if (res.error) {
+        showToast(res.error, 'error');
+        return;
+      }
+      if (res.keptCalls.length === 0) {
+        const msg = `No new branches covered (${res.candidatesTested} candidates checked)`;
+        setAutoCoverSummary(msg);
+        showToast(msg);
+        return;
+      }
+
+      const mergedCalls = [...coverageCalls, ...res.keptCalls];
+      setCoverageCalls(mergedCalls);
+      const afterSummary = await executeCoverageCalls(mergedCalls);
+      const afterPct = afterSummary?.percentage ?? beforePct;
+      const summaryText = `Coverage: ${beforePct}% -> ${afterPct}% (+${res.keptCalls.length} input${res.keptCalls.length === 1 ? '' : 's'} covered new branches)`;
+      setAutoCoverSummary(summaryText);
+      showToast(summaryText);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Auto-cover failed', 'error');
+    } finally {
+      setIsAutoCovering(false);
+    }
+  }, [
+    language,
+    selectedFunction,
+    functions,
+    coverageSummary,
+    executeCoverageCalls,
+    coverageCalls,
+    code,
+    rawNodes,
+    rawEdges,
+    showToast,
+  ]);
+
+  const handleSelectMissedBranch = useCallback((mb: MissedBranch) => {
+    setSelectedNodeId(mb.sourceId);
+    focusTokenRef.current += 1;
+    setFocusNodeSignal({ nodeId: mb.sourceId, token: focusTokenRef.current });
+    highlightTokenRef.current += 1;
+    setHighlightRange({
+      startLine: mb.sourceLine,
+      endLine: mb.sourceLine,
+      token: highlightTokenRef.current,
+      source: 'diag',
+    });
+  }, []);
 
   const handleNodeClick = useCallback((node: Node<ChartNodeData>) => {
     setSelectedNodeId(node.id);
@@ -550,6 +719,7 @@ export function App() {
         direction={direction}
         isPython={language === 'python'}
         traceMode={traceMode}
+        coverageMode={coverageMode}
         hasSnapshot={Boolean(snapshot)}
         diffMode={diffMode}
         pngState={pngState}
@@ -559,6 +729,7 @@ export function App() {
         onViewModeChange={handleViewModeChange}
         onToggleDirection={handleToggleDirection}
         onToggleTraceMode={() => setTraceMode((m) => !m)}
+        onToggleCoverageMode={() => setCoverageMode((m) => !m)}
         onPinSnapshot={handlePinSnapshot}
         onToggleDiffMode={handleToggleDiffMode}
         onOpenPalette={() => setPaletteOpen(true)}
@@ -611,6 +782,29 @@ export function App() {
         />
       )}
 
+      {coverageMode && language === 'python' && (
+        <CoveragePanel
+          testCalls={coverageCalls}
+          callErrors={coverageCallErrors}
+          coverage={coverageSummary}
+          isRunning={isRunningCoverage}
+          isAutoCovering={isAutoCovering}
+          autoCoverSummary={autoCoverSummary}
+          onAddCall={(c) => {
+            setCoverageCalls((prev) => [...prev, c]);
+            setAutoCoverSummary(null);
+          }}
+          onRemoveCall={(idx) => {
+            setCoverageCalls((prev) => prev.filter((_, i) => i !== idx));
+            setAutoCoverSummary(null);
+          }}
+          onRunCoverage={handleRunCoverage}
+          onAutoCover={handleAutoCover}
+          onSelectMissedBranch={handleSelectMissedBranch}
+          onClose={() => setCoverageMode(false)}
+        />
+      )}
+
       <main ref={containerRef} className="flex flex-1 min-h-0 w-full relative overflow-hidden">
         <section className="h-full min-w-0 shrink-0" style={{ width: `${splitPercent}%` }}>
           <CodeEditor
@@ -657,7 +851,7 @@ export function App() {
               fitVersion={fitVersion}
               focusNodeSignal={focusNodeSignal}
               hasSyntaxError={hasSyntaxError}
-              isBusy={isParsing || isTracing}
+              isBusy={isParsing || isTracing || isRunningCoverage || isAutoCovering}
               hasInitialParse={hasInitialParse}
               viewMode={viewMode}
               diffDelta={diffResult?.delta ?? null}
@@ -697,6 +891,8 @@ export function App() {
         isOffline={isOffline}
         isParsing={isParsing}
         viewMode={viewMode}
+        pyodideStatus={pyodideStatus}
+        pyodideMessage={pyodideMessage}
       />
 
       <CommandPalette

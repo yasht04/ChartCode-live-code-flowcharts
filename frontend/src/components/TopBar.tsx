@@ -7,6 +7,7 @@ import {
   Command,
   Copy,
   Download,
+  GitBranch,
   GitCompare,
   Github,
   Loader2,
@@ -36,6 +37,7 @@ interface TopBarProps {
   direction: LayoutDirection;
   isPython: boolean;
   traceMode: boolean;
+  coverageMode: boolean;
   hasSnapshot: boolean;
   diffMode: boolean;
   pngState: ActionFeedback;
@@ -45,6 +47,7 @@ interface TopBarProps {
   onViewModeChange: (mode: ViewMode) => void;
   onToggleDirection: () => void;
   onToggleTraceMode: () => void;
+  onToggleCoverageMode: () => void;
   onPinSnapshot: () => void;
   onToggleDiffMode: () => void;
   onOpenPalette: () => void;
@@ -90,6 +93,7 @@ export function TopBar({
   direction,
   isPython,
   traceMode,
+  coverageMode,
   hasSnapshot,
   diffMode,
   pngState,
@@ -99,6 +103,7 @@ export function TopBar({
   onViewModeChange,
   onToggleDirection,
   onToggleTraceMode,
+  onToggleCoverageMode,
   onPinSnapshot,
   onToggleDiffMode,
   onOpenPalette,
@@ -211,7 +216,7 @@ export function TopBar({
           type="button"
           onClick={onToggleTraceMode}
           disabled={!isPython}
-          title={isPython ? 'Toggle Python execution tracer' : 'Tracing available for Python'}
+          title={isPython ? 'Toggle client-side Python tracer (Pyodide)' : 'Tracing available for Python'}
           className="ide-btn"
           style={
             traceMode
@@ -228,6 +233,34 @@ export function TopBar({
             style={{ color: isPython ? 'var(--sem-success)' : undefined }}
           />
           <span className="hidden sm:inline">Trace</span>
+        </button>
+
+        {/* Branch Coverage toggle */}
+        <button
+          type="button"
+          onClick={onToggleCoverageMode}
+          disabled={!isPython}
+          title={
+            isPython
+              ? 'Toggle branch coverage and auto-cover panel'
+              : 'Branch coverage available for Python'
+          }
+          className="ide-btn"
+          style={
+            coverageMode
+              ? {
+                  background: 'var(--accent-soft)',
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent)',
+                }
+              : undefined
+          }
+        >
+          <GitBranch
+            className="w-3 h-3"
+            style={{ color: isPython ? 'var(--accent)' : undefined }}
+          />
+          <span className="hidden sm:inline">Coverage</span>
         </button>
 
         {/* Pin Snapshot & Diff */}

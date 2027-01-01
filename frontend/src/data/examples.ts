@@ -13,6 +13,12 @@ export const EXAMPLE_PRESETS: ExamplePreset[] = [
   { key: 'factorial', label: 'Factorial' },
 ];
 
+export const STARTER_COVERAGE_CALLS: Record<ExampleKey, string[]> = {
+  binarySearch: ['binary_search([1, 3, 5, 7, 9], 7)'],
+  fizzBuzz: ['fizz_buzz(3)'],
+  factorial: ['factorial(5)'],
+};
+
 export const LANGUAGE_META: Record<
   SupportedLanguage,
   { label: string; monacoId: string; fileExt: string }
